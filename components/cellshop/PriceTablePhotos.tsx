@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import Image from "next/image";
 import { slideFromScroll, stepSlide } from "@/lib/cellshop/gallery";
 import type { PricePhoto } from "@/lib/cellshop/price-table";
+import { colorKey, sameColor } from "@/lib/cellshop/variant-photo";
 import { getPublicImageUrl } from "@/lib/supabase/storage";
 
 /** Marca no histórico: o "voltar" do celular fecha as fotos em vez de sair da tabela. */
@@ -124,7 +125,14 @@ export default function PriceTablePhotos({
   }, [close, goTo]);
 
   const color = photos[current]?.color ?? null;
-  const colored = photos.map((p, i) => ({ color: p.color, i })).filter((p): p is { color: string; i: number } => !!p.color);
+  // Uma pílula por cor (duas fotos pretas = um "Preto"), com as fotos daquela cor.
+  const colored: { color: string; photos: number[] }[] = [];
+  photos.forEach((p, i) => {
+    if (!p.color) return;
+    const same = colored.find((c) => colorKey(c.color) === colorKey(p.color!));
+    if (same) same.photos.push(i);
+    else colored.push({ color: p.color, photos: [i] });
+  });
 
   return (
     <div role="dialog" aria-modal="true" aria-label={`Fotos de ${title}`} className="fixed inset-0 z-50 flex flex-col bg-white text-slate-950">
@@ -162,13 +170,15 @@ export default function PriceTablePhotos({
               aria-hidden={i !== current}
             >
               {loaded.has(i) && (
+                // Foto original do painel, sem recompressão: nitidez máxima para mostrar ao cliente.
+                // Só baixa ao abrir (a da tela e as vizinhas); a lista continua com miniaturas.
                 <Image
                   src={getPublicImageUrl(photo.storage_path)}
                   alt={photo.color ? `${title} ${photo.color}` : title}
                   fill
-                  sizes="(max-width: 768px) 100vw, 768px"
+                  unoptimized
                   priority={i === start}
-                  className="object-contain p-4 mix-blend-multiply sm:p-8"
+                  className="object-contain p-2 mix-blend-multiply sm:p-6"
                   draggable={false}
                 />
               )}
@@ -216,19 +226,25 @@ export default function PriceTablePhotos({
         {colored.length > 0 && (
           <div ref={pillsRef} className="-mx-4 mt-2 scroll-px-4 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <div className="flex w-max gap-2">
-              {colored.map(({ color: c, i }) => (
-                <button
-                  key={i}
-                  type="button"
-                  onClick={() => goTo(i)}
-                  aria-pressed={i === current}
-                  className={`inline-flex min-h-10 items-center rounded-full px-4 text-sm font-semibold transition-colors ${
-                    i === current ? "bg-[#070a12] text-white" : "bg-[#f3f5f8] text-slate-700 hover:bg-slate-200"
-                  }`}
-                >
-                  {c}
-                </button>
-              ))}
+              {colored.map(({ color: c, photos: list }) => {
+                const active = sameColor(c, color);
+                // Tocar de novo na cor da tela passa para a próxima foto dela.
+                const next = active ? (list.find((i) => i > current) ?? list[0]) : list[0];
+                return (
+                  <button
+                    key={colorKey(c)}
+                    type="button"
+                    onClick={() => goTo(next)}
+                    aria-pressed={active}
+                    className={`inline-flex min-h-10 items-center gap-1.5 rounded-full px-4 text-sm font-semibold transition-colors ${
+                      active ? "bg-[#070a12] text-white" : "bg-[#f3f5f8] text-slate-700 hover:bg-slate-200"
+                    }`}
+                  >
+                    {c}
+                    {list.length > 1 && <span className={`text-xs tabular-nums ${active ? "text-slate-400" : "text-slate-500"}`}>{list.length}</span>}
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
