@@ -20,6 +20,7 @@ export type BrochureRow = {
   description: string;
   price: number | string;
   wholesale_price: number | string | null;
+  financing_installments: number | null;
   product_images: { storage_path: string; display_order: number; is_main: boolean }[] | null;
   product_colors: { color: string; created_at: string }[] | null;
   product_specs: { spec_key: string; spec_value: string; created_at: string }[] | null;
@@ -47,6 +48,19 @@ function PriceBlock({ mode, row }: { mode: BrochureMode; row: BrochureRow }) {
       </>
     );
   }
+  if (price.kind === "financiamento") {
+    return (
+      <>
+        <p className="cat-price-label">
+          FINANCIE EM ATÉ<sup>PELO BANCO</sup>
+        </p>
+        <div className="cat-price-pill">
+          <span className="cat-price-reais">{price.installments}</span>
+          <span className="cat-price-currency">X</span>
+        </div>
+      </>
+    );
+  }
   const big = moneyParts(price.kind === "varejo" ? price.installment : price.price);
   return (
     <>
@@ -70,6 +84,7 @@ function PriceBlock({ mode, row }: { mode: BrochureMode; row: BrochureRow }) {
 function FinalLine({ mode, row }: { mode: BrochureMode; row: BrochureRow }) {
   const price = brochurePrice(mode, row);
   if (price.kind === "varejo") return <p className="cat-final">VALOR FINAL: {formatBRL(price.total)}</p>;
+  if (price.kind === "financiamento") return <p className="cat-final">VALOR À VISTA: {formatBRL(price.total)}</p>;
   if (price.kind === "atacado") return <p className="cat-final cat-final-wholesale">Preço exclusivo para lojistas</p>;
   return null;
 }

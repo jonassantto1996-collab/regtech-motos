@@ -28,7 +28,7 @@ export default async function CatalogPdfPage({ searchParams }: { searchParams: P
   const { data, error } = await createAdminClient()
     .from("products")
     .select(
-      "id,brand,model,category,description,price,wholesale_price,product_images(storage_path,display_order,is_main),product_colors(color,created_at),product_specs(spec_key,spec_value,created_at)",
+      "id,brand,model,category,description,price,wholesale_price,financing_installments,product_images(storage_path,display_order,is_main),product_colors(color,created_at),product_specs(spec_key,spec_value,created_at)",
     )
     .eq("is_active", true)
     .order("price", { ascending: true });
