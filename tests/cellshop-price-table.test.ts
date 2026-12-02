@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildPriceTable, filterPriceTable, groupLabel, isPriceTableToken, normalizeSearch, priceLines, type PriceTableProduct } from "../lib/cellshop/price-table.ts";
+import { buildPriceTable, filterPriceTable, groupLabel, isPriceTableToken, lineSwatches, normalizeSearch, priceLines, productPhotos, type PriceTableProduct } from "../lib/cellshop/price-table.ts";
 
 const prod = (over: Partial<PriceTableProduct>): PriceTableProduct => ({
   id: "p",
@@ -90,4 +90,63 @@ test("tabela: versões de mesmo preço juntas, sem repetir o armazenamento", () 
     ] })),
     [{ label: "256 GB · Prateado, Preto", price: 8190 }, { label: "256 GB · Glacial", price: 8500 }],
   );
+});
+
+// Dados como estão no banco (dez/2026): foto de cada cor marcada no painel.
+const img = (storage_path: string, display_order: number, color: string | null) => ({ storage_path, display_order, color });
+const v = (name: string, wholesale_price: number | null) => ({ id: name, name, wholesale_price, is_active: true });
+
+test("tabela: Hotwav A17 Pro Max mostra a foto de cada cor na linha de preço certa", () => {
+  const a17 = prod({
+    id: "a17", brand: "Hotwav", name: "A17 Pro Max", wholesale_price: "870.00",
+    store_product_images: [img("laranja.jpg", 2, "Laranja"), img("preto.jpg", 0, "Preto"), img("prateado.jpg", 1, "Prateado")],
+    store_product_variants: [
+      v("256 GB · 16 GB RAM · Preto", 1100),
+      v("128 GB · 4 GB RAM · Preto", null),
+      v("128 GB · 4 GB RAM · Prateado", 899),
+      v("128 GB · 4 GB RAM · Laranja", null),
+    ],
+  });
+  const [item] = buildPriceTable([{ id: "c1", name: "Celulares" }], [a17])[0].items;
+  assert.equal(item.photo, "preto.jpg"); // miniatura = foto 1 do painel
+  assert.deepEqual(item.photos.map((p) => p.color), ["Preto", "Prateado", "Laranja"]);
+  assert.deepEqual(item.lines.map((l) => [l.price, l.swatches?.map((s) => [s.color, item.photos[s.photo].storage_path])]), [
+    [870, [["Preto", "preto.jpg"], ["Laranja", "laranja.jpg"]]],
+    [899, [["Prateado", "prateado.jpg"]]],
+    [1100, [["Preto", "preto.jpg"]]],
+  ]);
+});
+
+test("tabela: Hotwav A18 Pro Max (Azul, Bordô, Laranja, Prateado, Preto)", () => {
+  const a18 = prod({
+    id: "a18", brand: "Hotwav", name: "A18 Pro Max", wholesale_price: "1250.00",
+    store_product_images: [img("azul.jpg", 0, "Azul"), img("laranja.jpg", 1, "Laranja"), img("prateado.jpg", 2, "Prateado"), img("bordo.jpg", 3, "Bordô"), img("preto.jpg", 4, "Preto")],
+    store_product_variants: ["Bordô", "Laranja", "Prateado", "Azul", "Preto"].map((c) => v(`256 GB · 16 GB RAM · ${c}`, c === "Bordô" ? 1290 : null)),
+  });
+  const lines = priceLines(a18);
+  const photos = productPhotos(a18);
+  assert.deepEqual(lines.map((l) => [l.price, l.swatches?.map((s) => `${s.color}=${photos[s.photo].storage_path}`)]), [
+    [1250, ["Laranja=laranja.jpg", "Prateado=prateado.jpg", "Azul=azul.jpg", "Preto=preto.jpg"]],
+    [1290, ["Bordô=bordo.jpg"]],
+  ]);
+});
+
+test("tabela: produto sem foto por cor continua igual (sem bolinhas)", () => {
+  const galaxy = prod({
+    wholesale_price: 879,
+    store_product_images: [img("b.jpg", 1, null), img("a.jpg", 0, null)],
+    store_product_variants: [v("256 GB · 8 GB RAM · Preto", 1297), v("128 GB", null)],
+  });
+  assert.deepEqual(priceLines(galaxy), [{ label: "128 GB", price: 879 }, { label: "256 GB · 8 GB RAM · Preto", price: 1297 }]);
+  const [item] = buildPriceTable([{ id: "c1", name: "Celulares" }], [galaxy])[0].items;
+  assert.equal(item.photo, "a.jpg");
+  assert.equal(item.photos.length, 2);
+  // Sem foto nenhuma: lista vazia, sem erro.
+  assert.deepEqual(buildPriceTable([{ id: "c1", name: "x" }], [prod({ wholesale_price: 10, store_product_images: null })])[0].items[0].photos, []);
+});
+
+test("tabela: cor da versão compara sem acento/maiúscula e não repete", () => {
+  const photos = [{ storage_path: "geral.jpg", color: null }, { storage_path: "b.jpg", color: "Bordô" }];
+  assert.deepEqual(lineSwatches(["BORDO", "256 GB · bordô", "Único", "128 GB"], photos), [{ color: "Bordô", photo: 1 }]);
+  assert.deepEqual(lineSwatches(["Verde"], photos), []);
 });

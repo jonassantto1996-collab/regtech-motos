@@ -7,6 +7,7 @@
  * não aparece.
  */
 import { toNumber, variantPrice, type Money } from "./pricing.ts";
+import { colorKey, photoIndexForColor, variantColor } from "./variant-photo.ts";
 
 /** Link secreto: 40 a 64 letras minúsculas e números (o painel gera 64). */
 const TOKEN = /^[a-z0-9]{40,64}$/;
@@ -22,17 +23,27 @@ export type PriceTableProduct = {
   category_id: string;
   wholesale_price: Money;
   wholesale_note: string | null;
-  store_product_images: { storage_path: string; display_order: number }[] | null;
+  store_product_images: { storage_path: string; display_order: number; color?: string | null }[] | null;
   store_product_variants: { id: string; name: string; wholesale_price: Money; is_active: boolean | null }[] | null;
 };
 
-export type PriceLine = { label: string | null; price: number };
+/** Foto do produto (na ordem do painel), com a cor quando ela foi marcada. */
+export type PricePhoto = { storage_path: string; color: string | null };
+
+/** Cor de uma linha de preço que tem foto: a bolinha que abre a foto daquela cor. */
+export type PriceSwatch = { color: string; photo: number };
+
+/** `swatches` só existe quando alguma cor da linha tem foto. */
+export type PriceLine = { label: string | null; price: number; swatches?: PriceSwatch[] };
 
 export type PriceItem = {
   id: string;
   brand: string;
   name: string;
+  /** Miniatura da lista: a foto 1 do painel (a da caixa). */
   photo: string | null;
+  /** Todas as fotos, para a tela cheia. */
+  photos: PricePhoto[];
   lines: PriceLine[];
   note: string | null;
   /** Texto sem acento e em minúsculas, para a busca. */
@@ -68,6 +79,31 @@ export function groupLabel(names: string[]): string | null {
   return names.join(", ");
 }
 
+/** Fotos na ordem do painel (a primeira é a miniatura). */
+export function productPhotos(product: Pick<PriceTableProduct, "store_product_images">): PricePhoto[] {
+  return [...(product.store_product_images ?? [])]
+    .sort((a, b) => a.display_order - b.display_order)
+    .map((img) => ({ storage_path: img.storage_path, color: img.color?.trim() || null }));
+}
+
+/**
+ * Cores das versões de uma linha que têm foto (mesma regra da página do produto:
+ * variantColor + sameColor). Sem repetir a cor; na ordem das versões.
+ */
+export function lineSwatches(names: string[], photos: PricePhoto[]): PriceSwatch[] {
+  const seen = new Set<string>();
+  const swatches: PriceSwatch[] = [];
+  for (const name of names) {
+    const color = variantColor(name);
+    if (!color || seen.has(colorKey(color))) continue;
+    const photo = photoIndexForColor(photos, color);
+    if (photo < 0) continue;
+    seen.add(colorKey(color));
+    swatches.push({ color: photos[photo].color ?? color, photo });
+  }
+  return swatches;
+}
+
 /**
  * Preços de atacado do produto, por versão.
  * - Sem versões: o preço do produto.
@@ -75,8 +111,9 @@ export function groupLabel(names: string[]): string | null {
  * - Preços diferentes (ex.: 128 GB / 256 GB): uma linha por preço, do menor para o maior.
  * - Se todas as versões custam o mesmo, a linha não leva nome (só aparece embaixo, em letra pequena).
  * - Versão inativa ou com preço zero ("Consulte") fica de fora.
+ * - Cor da versão com foto daquela cor: entra em `swatches` (não muda preço nem nome da linha).
  */
-export function priceLines(product: PriceTableProduct): PriceLine[] {
+export function priceLines(product: PriceTableProduct, photos: PricePhoto[] = productPhotos(product)): PriceLine[] {
   const variants = (product.store_product_variants ?? []).filter((v) => v.is_active !== false);
   const base = { price: null, wholesale_price: product.wholesale_price, card_price: null, card_installments: null };
   if (variants.length === 0) {
@@ -93,7 +130,10 @@ export function priceLines(product: PriceTableProduct): PriceLine[] {
   }
   return [...groups.entries()]
     .sort((a, b) => a[0] - b[0])
-    .map(([price, names]) => ({ label: groupLabel(names), price }));
+    .map(([price, names]) => {
+      const swatches = lineSwatches(names, photos);
+      return swatches.length ? { label: groupLabel(names), price, swatches } : { label: groupLabel(names), price };
+    });
 }
 
 const byName = new Intl.Collator("pt-BR", { numeric: true, sensitivity: "base" });
@@ -105,15 +145,16 @@ export function buildPriceTable(categories: { id: string; name: string }[], prod
       const items = products
         .filter((p) => p.category_id === category.id)
         .map((p): PriceItem | null => {
-          const lines = priceLines(p);
+          const photos = productPhotos(p);
+          const lines = priceLines(p, photos);
           if (lines.length === 0) return null;
-          const photo = [...(p.store_product_images ?? [])].sort((a, b) => a.display_order - b.display_order)[0]?.storage_path ?? null;
           const note = p.wholesale_note?.trim() || null;
           return {
             id: p.id,
             brand: p.brand,
             name: p.name,
-            photo,
+            photo: photos[0]?.storage_path ?? null,
+            photos,
             lines,
             note,
             search: normalizeSearch([p.brand, p.name, category.name, ...lines.map((l) => l.label ?? "")].join(" ")),
