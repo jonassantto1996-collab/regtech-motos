@@ -46,7 +46,7 @@ export default async function PriceTablePage({ params }: { params: Promise<{ tok
       .from("store_products")
       .select(
         "id,brand,name,category_id,wholesale_price,wholesale_note," +
-          "store_product_images(storage_path,display_order)," +
+          "store_product_images(storage_path,display_order,color)," +
           "store_product_variants(id,name,wholesale_price,is_active)",
       )
       .eq("is_active", true)

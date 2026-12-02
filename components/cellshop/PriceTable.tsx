@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { formatBRL } from "@/lib/cellshop/pricing";
-import { filterPriceTable, type PriceItem, type PriceSection } from "@/lib/cellshop/price-table";
+import { filterPriceTable, type PriceItem, type PriceLine, type PriceSection } from "@/lib/cellshop/price-table";
 import { getPublicImageUrl } from "@/lib/supabase/storage";
+import PriceTablePhotos from "./PriceTablePhotos";
 
 const ALL = "todos";
 /** Voltou para a tabela depois de 1 minuto fora: busca os preços de novo. */
@@ -21,6 +22,11 @@ export default function PriceTable({ sections, updatedLabel }: { sections: Price
   const [query, setQuery] = useState("");
   const [refreshing, startRefresh] = useTransition();
   const listTop = useRef<HTMLDivElement>(null);
+  // Fotos em tela cheia: produto e foto em que abre.
+  const [viewer, setViewer] = useState<{ item: PriceItem; start: number } | null>(null);
+  const viewerOpen = useRef(false);
+  // Voltou ao app com as fotos abertas: atualiza os preços quando fechar.
+  const refreshOnClose = useRef(false);
 
   const total = useMemo(() => sections.reduce((n, s) => n + s.items.length, 0), [sections]);
   const searching = query.trim().length > 0;
@@ -35,10 +41,26 @@ export default function PriceTable({ sections, updatedLabel }: { sections: Price
     let hiddenAt = 0;
     const onVisibility = () => {
       if (document.visibilityState === "hidden") hiddenAt = Date.now();
-      else if (hiddenAt && Date.now() - hiddenAt >= REFRESH_AFTER_MS) startRefresh(() => router.refresh());
+      else if (hiddenAt && Date.now() - hiddenAt >= REFRESH_AFTER_MS) {
+        if (viewerOpen.current) refreshOnClose.current = true;
+        else startRefresh(() => router.refresh());
+      }
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [router]);
+
+  const openPhotos = useCallback((item: PriceItem, start = 0) => {
+    viewerOpen.current = true;
+    setViewer({ item, start });
+  }, []);
+  const closePhotos = useCallback(() => {
+    viewerOpen.current = false;
+    setViewer(null);
+    if (refreshOnClose.current) {
+      refreshOnClose.current = false;
+      startRefresh(() => router.refresh());
+    }
   }, [router]);
 
   const chooseTab = (id: string) => {
@@ -137,7 +159,7 @@ export default function PriceTable({ sections, updatedLabel }: { sections: Price
             </h2>
             <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(15,23,42,0.06)]">
               {section.items.map((item) => (
-                <PriceRow key={item.id} item={item} />
+                <PriceRow key={item.id} item={item} onPhotos={openPhotos} />
               ))}
             </ul>
           </section>
@@ -153,34 +175,82 @@ export default function PriceTable({ sections, updatedLabel }: { sections: Price
           <p>Para abrir como app: no navegador, toque em Compartilhar (iPhone) ou ⋮ (Android) → “Adicionar à tela inicial”.</p>
         </footer>
       </main>
+
+      {viewer && (
+        <PriceTablePhotos
+          title={viewer.item.name}
+          brand={viewer.item.brand}
+          photos={viewer.item.photos}
+          start={viewer.start}
+          onClose={closePhotos}
+        />
+      )}
     </div>
   );
 }
 
-function PriceRow({ item }: { item: PriceItem }) {
+/** Linha do produto. Memo: abrir/fechar as fotos não redesenha a lista inteira. */
+const PriceRow = memo(function PriceRow({ item, onPhotos }: { item: PriceItem; onPhotos: (item: PriceItem, start?: number) => void }) {
   const single = item.lines.length === 1 ? item.lines[0] : null;
+  const hasPhotos = item.photos.length > 0;
+  const thumb = (
+    <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-[#f3f5f8]">
+      {item.photo && (
+        <Image src={getPublicImageUrl(item.photo)} alt="" fill sizes="64px" className="object-contain p-1.5 mix-blend-multiply" />
+      )}
+      {item.photos.length > 1 && (
+        <span aria-hidden className="absolute bottom-0.5 right-0.5 rounded-full bg-[#070a12]/75 px-1.5 text-[0.625rem] font-bold leading-4 tabular-nums text-white">
+          {item.photos.length}
+        </span>
+      )}
+    </div>
+  );
+  const title = (
+    <>
+      {item.brand && <p className="text-[0.6875rem] font-semibold uppercase tracking-[0.12em] text-slate-500">{item.brand}</p>}
+      <p className="text-[0.9375rem] font-semibold leading-5 text-slate-950">{item.name}</p>
+    </>
+  );
   return (
     <li className="flex gap-3 p-3">
-      <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-[#f3f5f8]">
-        {item.photo && (
-          <Image src={getPublicImageUrl(item.photo)} alt="" fill sizes="64px" className="object-contain p-1.5 mix-blend-multiply" />
-        )}
-      </div>
+      {hasPhotos ? (
+        <button
+          type="button"
+          onClick={() => onPhotos(item)}
+          aria-label={`Ver fotos de ${item.name}`}
+          className="shrink-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22d3ee]"
+        >
+          {thumb}
+        </button>
+      ) : (
+        thumb
+      )}
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            {item.brand && <p className="text-[0.6875rem] font-semibold uppercase tracking-[0.12em] text-slate-500">{item.brand}</p>}
-            <p className="text-[0.9375rem] font-semibold leading-5 text-slate-950">{item.name}</p>
-          </div>
+          {hasPhotos ? (
+            <button
+              type="button"
+              onClick={() => onPhotos(item)}
+              className="min-w-0 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22d3ee]"
+            >
+              {title}
+            </button>
+          ) : (
+            <div className="min-w-0">{title}</div>
+          )}
           {single && <p className="shrink-0 text-lg font-bold tabular-nums text-slate-950">{formatBRL(single.price)}</p>}
         </div>
         {single?.label && <p className="mt-0.5 text-xs text-slate-500">{single.label}</p>}
+        {single && <Swatches line={single} item={item} onPhotos={onPhotos} />}
         {!single && (
-          <dl className="mt-1.5 space-y-1">
+          <dl className="mt-1.5 space-y-1.5">
             {item.lines.map((line, i) => (
-              <div key={`${line.label}-${i}`} className="flex items-baseline justify-between gap-3">
-                <dt className="min-w-0 text-sm text-slate-600">{line.label}</dt>
-                <dd className="shrink-0 text-base font-bold tabular-nums text-slate-950">{formatBRL(line.price)}</dd>
+              <div key={`${line.label}-${i}`}>
+                <div className="flex items-baseline justify-between gap-3">
+                  <dt className="min-w-0 text-sm text-slate-600">{line.label}</dt>
+                  <dd className="shrink-0 text-base font-bold tabular-nums text-slate-950">{formatBRL(line.price)}</dd>
+                </div>
+                <Swatches line={line} item={item} onPhotos={onPhotos} />
               </div>
             ))}
           </dl>
@@ -188,5 +258,34 @@ function PriceRow({ item }: { item: PriceItem }) {
         {item.note && <p className="mt-1 text-xs font-medium text-amber-700">{item.note}</p>}
       </div>
     </li>
+  );
+});
+
+/** Cores da linha que têm foto: miniatura pequena + nome; toque abre a foto daquela cor. */
+function Swatches({ line, item, onPhotos }: { line: PriceLine; item: PriceItem; onPhotos: (item: PriceItem, start?: number) => void }) {
+  if (!line.swatches?.length) return null;
+  return (
+    <div className="mt-1 flex flex-wrap gap-1.5">
+      {line.swatches.map((swatch) => (
+        <button
+          key={swatch.photo}
+          type="button"
+          onClick={() => onPhotos(item, swatch.photo)}
+          aria-label={`Ver foto ${swatch.color} de ${item.name}`}
+          className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-slate-200 bg-white py-0.5 pl-0.5 pr-2.5 text-xs font-medium text-slate-700 hover:border-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22d3ee]"
+        >
+          <span className="relative h-6 w-6 shrink-0 overflow-hidden rounded-full bg-[#f3f5f8]">
+            <Image
+              src={getPublicImageUrl(item.photos[swatch.photo].storage_path)}
+              alt=""
+              fill
+              sizes="24px"
+              className="object-cover mix-blend-multiply"
+            />
+          </span>
+          {swatch.color}
+        </button>
+      ))}
+    </div>
   );
 }
