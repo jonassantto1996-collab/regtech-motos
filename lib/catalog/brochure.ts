@@ -3,6 +3,8 @@
  *
  * Três versões:
  * - Varejo: "10x sem juros" (preço à vista dividido por 10) e o valor final.
+ *   Moto com financiamento pelo banco cadastrado (ex.: T-MOV em até 48x) mostra
+ *   "financie em até 48x" e o valor à vista, no lugar do 10x.
  * - Atacado: preço de atacado da moto (campo só do painel).
  * - Sem preços ("consulta"): só fotos, cores e ficha, com "Consulte valores".
  *
@@ -19,6 +21,7 @@ export function parseBrochureMode(value: unknown): BrochureMode {
 
 export type BrochurePrice =
   | { kind: "varejo"; installment: number; total: number }
+  | { kind: "financiamento"; installments: number; total: number }
   | { kind: "atacado"; price: number }
   | { kind: "consulte" };
 
@@ -29,7 +32,11 @@ const positive = (value: number | string | null | undefined) => {
 
 export function brochurePrice(
   mode: BrochureMode,
-  product: { price: number | string | null; wholesale_price?: number | string | null },
+  product: {
+    price: number | string | null;
+    wholesale_price?: number | string | null;
+    financing_installments?: number | string | null;
+  },
 ): BrochurePrice {
   if (mode === "consulta") return { kind: "consulte" };
   if (mode === "atacado") {
@@ -38,6 +45,8 @@ export function brochurePrice(
   }
   const total = positive(product.price);
   if (total === null) return { kind: "consulte" };
+  const financing = positive(product.financing_installments);
+  if (financing !== null && financing >= 2) return { kind: "financiamento", installments: Math.round(financing), total };
   return { kind: "varejo", total, installment: Math.round((total / BROCHURE_INSTALLMENTS) * 100) / 100 };
 }
 

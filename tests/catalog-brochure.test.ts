@@ -8,6 +8,18 @@ test("varejo: 10x sem juros sobre o preço à vista", () => {
   assert.deepEqual(brochurePrice("varejo", { price: 0 }), { kind: "consulte" });
 });
 
+test("varejo: moto com financiamento pelo banco mostra o financiamento, não o 10x", () => {
+  assert.deepEqual(brochurePrice("varejo", { price: 12990, financing_installments: 48 }), {
+    kind: "financiamento",
+    installments: 48,
+    total: 12990,
+  });
+  assert.deepEqual(brochurePrice("varejo", { price: 9900, financing_installments: null }), { kind: "varejo", total: 9900, installment: 990 });
+  // Atacado e sem preços não mudam.
+  assert.deepEqual(brochurePrice("atacado", { price: 12990, wholesale_price: 11000, financing_installments: 48 }), { kind: "atacado", price: 11000 });
+  assert.deepEqual(brochurePrice("consulta", { price: 12990, financing_installments: 48 }), { kind: "consulte" });
+});
+
 test("atacado: usa só o preço de atacado", () => {
   assert.deepEqual(brochurePrice("atacado", { price: 9900, wholesale_price: "8200" }), { kind: "atacado", price: 8200 });
   assert.deepEqual(brochurePrice("atacado", { price: 9900, wholesale_price: null }), { kind: "consulte" });
