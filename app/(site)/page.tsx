@@ -117,11 +117,24 @@ export default async function Home() {
       .limit(5),
     supabase
       .from("home_editorial_settings")
-      .select("eyebrow,title,description,cta_label,cta_href,storage_path,alt_text,image_position,image_position_x,image_position_y,is_active")
+      .select("eyebrow,title,description,cta_label,cta_href,storage_path,alt_text,image_position,image_position_x,image_position_y,is_active,video_desktop_path,video_tablet_path,video_mobile_path")
       .eq("id", true)
       .eq("is_active", true)
       .maybeSingle(),
   ]);
+
+  // Destaque da Home: vídeo em loop no lugar da foto quando as três versões
+  // (computador, tablet e celular) estão configuradas no painel.
+  const editorialVideoSources =
+    editorialSettings?.video_desktop_path &&
+    editorialSettings.video_tablet_path &&
+    editorialSettings.video_mobile_path
+      ? {
+          desktop: getHomeMediaUrl(editorialSettings.video_desktop_path),
+          tablet: getHomeMediaUrl(editorialSettings.video_tablet_path),
+          mobile: getHomeMediaUrl(editorialSettings.video_mobile_path),
+        }
+      : null;
 
   const socialProofGridClass =
     socialProof?.length === 1
@@ -331,23 +344,29 @@ export default async function Home() {
             </div>
 
             <div className="editorial-media relative min-h-[26rem] overflow-hidden border-t border-white/10 bg-blue-950 sm:min-h-[28rem] lg:min-h-[34rem] lg:border-l lg:border-t-0">
-              <Image
-                src={editorialSettings.storage_path ? getHomeMediaUrl(editorialSettings.storage_path) : "/regtech-entrega-home.webp"}
-                alt={editorialSettings.alt_text}
-                fill
-                quality={95}
-                className="object-cover"
-                style={{ objectPosition: `${editorialSettings.image_position_x ?? 50}% ${editorialSettings.image_position_y ?? 50}%` }}
-                sizes="(max-width: 1023px) 100vw, 48vw"
-              />
+              {editorialVideoSources ? (
+                <HeroMedia imageAlt={editorialSettings.alt_text} videoSources={editorialVideoSources} className="object-center" />
+              ) : (
+                <Image
+                  src={editorialSettings.storage_path ? getHomeMediaUrl(editorialSettings.storage_path) : "/regtech-entrega-home.webp"}
+                  alt={editorialSettings.alt_text}
+                  fill
+                  quality={95}
+                  className="object-cover"
+                  style={{ objectPosition: `${editorialSettings.image_position_x ?? 50}% ${editorialSettings.image_position_y ?? 50}%` }}
+                  sizes="(max-width: 1023px) 100vw, 48vw"
+                />
+              )}
               <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-blue-950/55 via-transparent to-transparent" />
               <div className="absolute inset-x-0 bottom-0 p-5 sm:p-8 lg:p-10">
                 <div className="border-t border-white/30 pt-4">
                   <p className="text-[0.6875rem] font-semibold uppercase tracking-[0.2em] text-white">
-                    Entrega real · Regtech Motors
+                    {editorialVideoSources ? "Showroom · Regtech Motors" : "Entrega real · Regtech Motors"}
                   </p>
                   <p className="mt-2 max-w-sm text-sm leading-6 text-white/80">
-                    Clientes que já escolheram a mobilidade elétrica.
+                    {editorialVideoSources
+                      ? "Os modelos que esperam por você na nossa loja."
+                      : "Clientes que já escolheram a mobilidade elétrica."}
                   </p>
                 </div>
               </div>

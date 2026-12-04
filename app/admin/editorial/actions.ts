@@ -6,7 +6,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { logAdminAction, requireAdminSession } from "../products/actions";
 import {
   HOME_MEDIA_BUCKET,
+  buildEditorialVideoPath,
   buildHomeEditorialImagePath,
+  type HeroVideoViewport,
   validateHomeMediaFile,
   validateImageSignature,
 } from "@/lib/supabase/storage";
@@ -48,7 +50,7 @@ export async function saveHomeEditorial(formData: FormData) {
   const admin = createAdminClient();
   const { data: current } = await admin
     .from("home_editorial_settings")
-    .select("storage_path,image_width,image_height")
+    .select("storage_path,image_width,image_height,video_desktop_path,video_tablet_path,video_mobile_path")
     .eq("id", true)
     .maybeSingle();
 
@@ -81,6 +83,9 @@ export async function saveHomeEditorial(formData: FormData) {
     imageHeight = dimensions?.height ?? null;
   }
 
+  // Enviar uma foto nova significa que a seção volta a mostrar foto.
+  const switchesToPhoto = storagePath !== (current?.storage_path ?? null);
+
   const { error } = await admin
     .from("home_editorial_settings")
     .upsert({
@@ -98,6 +103,9 @@ export async function saveHomeEditorial(formData: FormData) {
       is_active: isActive,
       image_width: imageWidth,
       image_height: imageHeight,
+      ...(switchesToPhoto
+        ? { video_desktop_path: null, video_tablet_path: null, video_mobile_path: null }
+        : {}),
     });
 
   if (error) {
@@ -114,6 +122,8 @@ export async function saveHomeEditorial(formData: FormData) {
     if (removeError) console.error("[editorial] Falha ao remover mídia anterior:", removeError);
   }
 
+  if (switchesToPhoto) await removeUploadedVideos(current);
+
   await logAdminAction(userId, "home_editorial.update", "home_editorial", "primary", {
     is_active: isActive,
     storage_path: storagePath,
@@ -126,4 +136,132 @@ export async function saveHomeEditorial(formData: FormData) {
   revalidatePath("/");
   revalidatePath(PATH);
   redirect(PATH + "?saved=1");
+}
+
+// ---------------------------------------------------------------------------
+// Vídeo em loop no lugar da foto (uma versão para computador, tablet e celular)
+// ---------------------------------------------------------------------------
+
+const VIDEO_VIEWPORTS: HeroVideoViewport[] = ["desktop", "tablet", "mobile"];
+
+type EditorialVideoPaths = Record<HeroVideoViewport, string>;
+
+type CurrentVideos = {
+  video_desktop_path: string | null;
+  video_tablet_path: string | null;
+  video_mobile_path: string | null;
+} | null;
+
+function isExpectedEditorialVideoPath(viewport: HeroVideoViewport, path: string) {
+  return (
+    typeof path === "string" &&
+    path.startsWith(`home-editorial/video/${viewport}/`) &&
+    path.endsWith(".mp4") &&
+    !path.includes("..")
+  );
+}
+
+/** Remove do Storage os vídeos enviados pelo painel (os do próprio site ficam). */
+async function removeUploadedVideos(current: CurrentVideos) {
+  if (!current) return;
+  const paths = [current.video_desktop_path, current.video_tablet_path, current.video_mobile_path]
+    .filter((path): path is string => typeof path === "string" && !path.startsWith("/"));
+  if (!paths.length) return;
+  const { error } = await createAdminClient().storage.from(HOME_MEDIA_BUCKET).remove(paths);
+  if (error) console.error("[editorial] Falha ao remover vídeos antigos:", error);
+}
+
+async function getCurrentVideos(): Promise<CurrentVideos> {
+  const { data } = await createAdminClient()
+    .from("home_editorial_settings")
+    .select("video_desktop_path,video_tablet_path,video_mobile_path")
+    .eq("id", true)
+    .maybeSingle();
+  return data;
+}
+
+export async function prepareEditorialVideoUploads() {
+  await requireAdminSession();
+  const admin = createAdminClient();
+  const uploads = {} as Record<HeroVideoViewport, { path: string; token: string }>;
+
+  for (const viewport of VIDEO_VIEWPORTS) {
+    const path = buildEditorialVideoPath(viewport);
+    const { data, error } = await admin.storage
+      .from(HOME_MEDIA_BUCKET)
+      .createSignedUploadUrl(path);
+
+    if (error || !data?.token) {
+      console.error(`[prepareEditorialVideoUploads] Falha em ${viewport}:`, error);
+      return { ok: false as const, error: "signed_url_failed" };
+    }
+    uploads[viewport] = { path, token: data.token };
+  }
+
+  return { ok: true as const, uploads };
+}
+
+export async function cleanupEditorialVideoUploads(paths: string[]) {
+  await requireAdminSession();
+  const safePaths = paths.filter((path) =>
+    VIDEO_VIEWPORTS.some((viewport) => isExpectedEditorialVideoPath(viewport, path))
+  );
+  if (!safePaths.length) return;
+  const { error } = await createAdminClient().storage.from(HOME_MEDIA_BUCKET).remove(safePaths);
+  if (error) console.error("[cleanupEditorialVideoUploads] Falha ao limpar uploads:", error);
+}
+
+export async function finalizeEditorialVideoUploads(paths: EditorialVideoPaths) {
+  const userId = await requireAdminSession();
+
+  for (const viewport of VIDEO_VIEWPORTS) {
+    if (!isExpectedEditorialVideoPath(viewport, paths?.[viewport])) {
+      return { ok: false as const, error: "invalid_video_path" };
+    }
+  }
+
+  const current = await getCurrentVideos();
+  const { error } = await createAdminClient()
+    .from("home_editorial_settings")
+    .update({
+      video_desktop_path: paths.desktop,
+      video_tablet_path: paths.tablet,
+      video_mobile_path: paths.mobile,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", true);
+
+  if (error) {
+    console.error("[finalizeEditorialVideoUploads] Falha ao salvar:", error);
+    return { ok: false as const, error: "save_failed" };
+  }
+
+  await removeUploadedVideos(current);
+  await logAdminAction(userId, "home_editorial.upload_video", "home_editorial", "primary", { ...paths });
+  revalidatePath("/");
+  revalidatePath(PATH);
+  return { ok: true as const };
+}
+
+export async function useEditorialPhoto() {
+  const userId = await requireAdminSession();
+  const current = await getCurrentVideos();
+
+  const { error } = await createAdminClient()
+    .from("home_editorial_settings")
+    .update({
+      video_desktop_path: null,
+      video_tablet_path: null,
+      video_mobile_path: null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", true);
+
+  if (error) redirect(PATH + "?error=save_failed");
+
+  await removeUploadedVideos(current);
+  await logAdminAction(userId, "home_editorial.use_photo", "home_editorial", "primary", {});
+  revalidatePath("/");
+  revalidatePath(PATH);
+  redirect(PATH + "?saved=photo");
 }
