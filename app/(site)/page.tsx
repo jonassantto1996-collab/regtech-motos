@@ -345,7 +345,7 @@ export default async function Home() {
 
             <div className="editorial-media relative min-h-[26rem] overflow-hidden border-t border-white/10 bg-blue-950 sm:min-h-[28rem] lg:min-h-[34rem] lg:border-l lg:border-t-0">
               {editorialVideoSources ? (
-                <HeroMedia imageAlt={editorialSettings.alt_text} videoSources={editorialVideoSources} className="object-center" />
+                <HeroMedia imageAlt={editorialSettings.alt_text} videoSources={editorialVideoSources} className="object-center" lazy />
               ) : (
                 <Image
                   src={editorialSettings.storage_path ? getHomeMediaUrl(editorialSettings.storage_path) : "/regtech-entrega-home.webp"}
