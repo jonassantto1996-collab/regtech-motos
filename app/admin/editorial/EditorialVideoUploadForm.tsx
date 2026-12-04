@@ -15,9 +15,9 @@ import {
 } from "@/lib/supabase/storage";
 
 const VIDEO_FIELDS: Array<{ viewport: HeroVideoViewport; label: string; hint: string }> = [
-  { viewport: "desktop", label: "Vídeo Computador", hint: "Recomendado: 1280 × 1024 (5:4)" },
-  { viewport: "tablet", label: "Vídeo Tablet", hint: "Recomendado: 960 × 1024 (15:16)" },
-  { viewport: "mobile", label: "Vídeo Celular", hint: "Recomendado: 750 × 800 (15:16)" },
+  { viewport: "desktop", label: "Vídeo para computador", hint: "Recomendado: 1280 × 1024 (5:4)" },
+  { viewport: "tablet", label: "Vídeo para tablet", hint: "Recomendado: 960 × 1024 (15:16)" },
+  { viewport: "mobile", label: "Vídeo para celular", hint: "Recomendado: 750 × 800 (15:16)" },
 ];
 
 export default function EditorialVideoUploadForm() {

@@ -109,8 +109,8 @@ export default async function EditorialAdminPage({
               <div className="store-form-heading">
                 <div>
                   <span>CONTEÚDO EDITORIAL</span>
-                  <h2>{videoPaths ? "Texto da seção (e foto reserva)" : "Imagem e texto da seção"}</h2>
-                  <p>{videoPaths ? "Enquanto o vídeo estiver ativo, a foto fica guardada. Enviar uma foto nova aqui tira o vídeo e volta a mostrar foto." : "Você pode usar qualquer foto e conferir o enquadramento em tempo real antes de salvar."}</p>
+                  <h2>{videoPaths ? "Texto da seção e foto reserva" : "Imagem e texto da seção"}</h2>
+                  <p>{videoPaths ? "Enquanto o vídeo estiver ativo, a foto fica guardada. Enviar uma foto nova aqui tira o vídeo e volta a mostrar a foto." : "Você pode usar qualquer foto e conferir o enquadramento em tempo real antes de salvar."}</p>
                 </div>
               </div>
 
