@@ -3,7 +3,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { getHomeMediaUrl } from "@/lib/supabase/storage";
 import { AdminShell } from "../AdminShell";
-import { saveHomeEditorial } from "./actions";
+import { saveHomeEditorial, useEditorialPhoto } from "./actions";
+import EditorialVideoUploadForm from "./EditorialVideoUploadForm";
 import { requireAdminSession } from "../products/actions";
 import { EditorialCropEditor } from "./EditorialCropEditor";
 import "../admin.css";
@@ -31,11 +32,19 @@ export default async function EditorialAdminPage({
   const admin = createAdminClient();
   const { data: settings } = await admin
     .from("home_editorial_settings")
-    .select("eyebrow,title,description,cta_label,cta_href,storage_path,alt_text,image_position,image_position_x,image_position_y,is_active,image_width,image_height")
+    .select("eyebrow,title,description,cta_label,cta_href,storage_path,alt_text,image_position,image_position_x,image_position_y,is_active,image_width,image_height,video_desktop_path,video_tablet_path,video_mobile_path")
     .eq("id", true)
     .maybeSingle();
 
   const params = await searchParams;
+  const videoPaths =
+    settings?.video_desktop_path && settings.video_tablet_path && settings.video_mobile_path
+      ? [
+          ["Computador", settings.video_desktop_path],
+          ["Tablet", settings.video_tablet_path],
+          ["Celular", settings.video_mobile_path],
+        ]
+      : null;
   const imageSrc = settings?.storage_path
     ? getHomeMediaUrl(settings.storage_path)
     : "/regtech-entrega-home.webp";
@@ -53,6 +62,34 @@ export default async function EditorialAdminPage({
 
         {params.error && <p className="admin-alert error">{errors[params.error] ?? "Ocorreu um erro."}</p>}
         {params.saved && <p className="admin-alert success">Destaque atualizado com sucesso.</p>}
+
+        <section className="panel hero-settings-card editorial-video-card">
+          <h2>Vídeo no lugar da foto</h2>
+          <p>
+            {videoPaths
+              ? "Agora a seção mostra este vídeo, sem som e repetindo sem parar. O site escolhe sozinho a versão certa para computador, tablet e celular (Android ou iPhone)."
+              : "Hoje a seção mostra a foto abaixo. Envie as três versões do vídeo para ele aparecer no lugar da foto, repetindo sem parar."}
+          </p>
+
+          {videoPaths && (
+            <>
+              <div className="hero-video-grid editorial-video-grid">
+                {videoPaths.map(([label, path]) => (
+                  <div key={label}>
+                    <strong>{label}</strong>
+                    <video src={getHomeMediaUrl(path)} autoPlay loop muted playsInline preload="metadata" />
+                  </div>
+                ))}
+              </div>
+              <form action={useEditorialPhoto}>
+                <button type="submit" className="admin-secondary-button">Tirar o vídeo e voltar a usar a foto</button>
+              </form>
+            </>
+          )}
+
+          <h3>{videoPaths ? "Trocar o vídeo" : "Enviar vídeo"}</h3>
+          <EditorialVideoUploadForm />
+        </section>
 
         <section className="panel editorial-admin-card">
           <form action={saveHomeEditorial} className="editorial-admin-layout">
@@ -72,8 +109,8 @@ export default async function EditorialAdminPage({
               <div className="store-form-heading">
                 <div>
                   <span>CONTEÚDO EDITORIAL</span>
-                  <h2>Imagem e texto da seção</h2>
-                  <p>Você pode usar qualquer foto e conferir o enquadramento em tempo real antes de salvar.</p>
+                  <h2>{videoPaths ? "Texto da seção (e foto reserva)" : "Imagem e texto da seção"}</h2>
+                  <p>{videoPaths ? "Enquanto o vídeo estiver ativo, a foto fica guardada. Enviar uma foto nova aqui tira o vídeo e volta a mostrar foto." : "Você pode usar qualquer foto e conferir o enquadramento em tempo real antes de salvar."}</p>
                 </div>
               </div>
 

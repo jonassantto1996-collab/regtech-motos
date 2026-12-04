@@ -22,3 +22,11 @@
 .editorial-crop-value{white-space:nowrap;border-radius:20px;background:#e9f2ff!important;color:#075ad7!important;padding:5px 8px;font-weight:800}.editorial-range{cursor:pointer}
 @media(max-width:900px){.editorial-admin-layout{grid-template-columns:1fr}}
 @media(max-width:800px){.editorial-admin-card{padding:16px}.editorial-admin-layout{gap:18px}.editorial-preview{min-height:360px}.editorial-crop-heading{align-items:center}}
+
+/* Vídeo em loop no lugar da foto. */
+.editorial-video-card{max-width:1080px;margin:0 0 16px}
+.editorial-video-card h3{font-size:12px;color:#172436;margin:22px 0 0;padding-top:18px;border-top:1px solid #e7ebf0}
+.editorial-video-grid video,.editorial-video-grid>div:last-child video{aspect-ratio:15/16;max-height:none}
+.editorial-video-grid>div:first-child video{aspect-ratio:5/4}
+.editorial-video-card form .admin-secondary-button{justify-self:start}
+@media(max-width:800px){.editorial-video-grid video,.editorial-video-grid>div:last-child video{max-height:320px}.editorial-video-card form .admin-secondary-button{justify-self:stretch}}

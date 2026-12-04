@@ -210,7 +210,13 @@ export function buildHomeEditorialImagePath(mimeType: string): string {
   return `home-editorial/${crypto.randomUUID()}.${extension}`;
 }
 
+export function buildEditorialVideoPath(viewport: HeroVideoViewport): string {
+  return `home-editorial/video/${viewport}/${crypto.randomUUID()}.mp4`;
+}
+
 export function getHomeMediaUrl(storagePath: string): string {
+  // Arquivos do próprio site (pasta public/), como o vídeo inicial do Destaque.
+  if (storagePath.startsWith("/")) return storagePath;
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   return `${supabaseUrl}/storage/v1/object/public/${HOME_MEDIA_BUCKET}/${storagePath}`;
 }
