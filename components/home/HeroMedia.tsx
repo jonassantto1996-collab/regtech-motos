@@ -15,6 +15,12 @@ type HeroMediaProps = {
   videoSources?: HeroVideoSources | null;
   className?: string;
   priority?: boolean;
+  /**
+   * Só baixa o vídeo quando a seção chega perto da tela e pausa quando ela
+   * sai. Use em vídeos que ficam mais para baixo na página, para a abertura
+   * do site continuar leve.
+   */
+  lazy?: boolean;
 };
 
 export default function HeroMedia({
@@ -23,12 +29,55 @@ export default function HeroMedia({
   videoSources,
   className,
   priority,
+  lazy = false,
 }: HeroMediaProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [videoReady, setVideoReady] = useState(false);
+  const [shouldLoad, setShouldLoad] = useState(!lazy);
+  const inViewRef = useRef(!lazy);
+
+  // Carregamento sob demanda: começa a baixar um pouco antes de a seção
+  // aparecer (para já estar tocando quando a pessoa chegar nela).
+  useEffect(() => {
+    if (!lazy || !videoSources) return;
+    const video = videoRef.current;
+    if (!video) return;
+
+    const nearObserver = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setShouldLoad(true);
+          nearObserver.disconnect();
+        }
+      },
+      { rootMargin: "600px 0px" }
+    );
+
+    const viewObserver = new IntersectionObserver((entries) => {
+      const visible = entries.some((entry) => entry.isIntersecting);
+      inViewRef.current = visible;
+      if (!visible) {
+        video.pause();
+      } else if (
+        video.paused &&
+        document.visibilityState === "visible" &&
+        !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ) {
+        video.muted = true;
+        void video.play().catch(() => undefined);
+      }
+    });
+
+    nearObserver.observe(video);
+    viewObserver.observe(video);
+    return () => {
+      nearObserver.disconnect();
+      viewObserver.disconnect();
+    };
+  }, [lazy, videoSources]);
 
   useEffect(() => {
-    if (!videoSources) return;
+    if (!videoSources || !shouldLoad) return;
 
     const video = videoRef.current;
     if (!video) return;
@@ -42,6 +91,8 @@ export default function HeroMedia({
 
     const ensurePlayback = () => {
       if (document.visibilityState !== "visible") return;
+      // Vídeo sob demanda fora da tela fica parado (não gasta bateria).
+      if (!inViewRef.current) return;
 
       // Mantém o mesmo frame do próprio vídeo para usuários com redução de
       // movimento, em vez de trocar por uma imagem de produto diferente.
@@ -97,6 +148,9 @@ export default function HeroMedia({
     };
     breakpointQueries.forEach((query) => query.addEventListener("change", handleBreakpointChange));
 
+    // Os arquivos do vídeo sob demanda acabaram de entrar na página.
+    if (lazy) video.load();
+
     markReady();
     ensurePlayback();
 
@@ -110,7 +164,7 @@ export default function HeroMedia({
       window.removeEventListener("pageshow", handlePageShow);
       motionPreference.removeEventListener("change", ensurePlayback);
     };
-  }, [videoSources]);
+  }, [videoSources, shouldLoad, lazy]);
 
   if (!videoSources) {
     return imageUrl ? (
@@ -128,22 +182,26 @@ export default function HeroMedia({
     <video
       ref={videoRef}
       className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-150 ${videoReady ? "opacity-100" : "opacity-0"} ${className ?? ""}`}
-      autoPlay
+      autoPlay={!lazy}
       muted
       loop
       playsInline
-      preload="auto"
+      preload={shouldLoad ? "auto" : "none"}
       disablePictureInPicture
       controlsList="nodownload noremoteplayback"
       aria-hidden="true"
     >
-      <source src={videoSources.mobile} media="(max-width: 639px)" type="video/mp4" />
-      <source
-        src={videoSources.tablet}
-        media="(min-width: 640px) and (max-width: 1023px)"
-        type="video/mp4"
-      />
-      <source src={videoSources.desktop} media="(min-width: 1024px)" type="video/mp4" />
+      {shouldLoad && (
+        <>
+          <source src={videoSources.mobile} media="(max-width: 639px)" type="video/mp4" />
+          <source
+            src={videoSources.tablet}
+            media="(min-width: 640px) and (max-width: 1023px)"
+            type="video/mp4"
+          />
+          <source src={videoSources.desktop} media="(min-width: 1024px)" type="video/mp4" />
+        </>
+      )}
     </video>
   );
 }
